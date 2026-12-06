@@ -1,9 +1,10 @@
-cd ~ && cat << 'EOF' > auto_social_publisher.js
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 // Load env vars from ~/social_autopost.env
-if (fs.existsSync('social_autopost.env')) {
-  for (const line of fs.readFileSync('social_autopost.env', 'utf8').split('\n')) {
+if (fs.existsSync(path.join(os.homedir(), path.join(os.homedir(), 'social_autopost.env')))) {
+  for (const line of fs.readFileSync(path.join(os.homedir(), path.join(os.homedir(), 'social_autopost.env')), 'utf8').split('\n')) {
     const [k, ...v] = line.split('=');
     if (k && v.length) process.env[k.trim()] = v.join('=').trim();
   }
@@ -169,4 +170,3 @@ async function publishAll(product, caption) {
     console.log('Publish Results:', JSON.stringify(status, null, 2));
   }
 })();
-EOF
