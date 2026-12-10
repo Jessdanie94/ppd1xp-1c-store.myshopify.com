@@ -53,16 +53,40 @@ async function fetchProductsFromSitemap(sitemapUrl) {
       const lastmod = (block.match(/<lastmod>([\s\S]*?)<\/lastmod>/) || [])[1]?.trim() || '';
       const imageUrl = (block.match(/<image:loc>([\s\S]*?)<\/image:loc>/) || [])[1]?.trim() || '';
       const rawTitle = (block.match(/<image:title>([\s\S]*?)<\/image:title>/) || [])[1] || '';
-      const slugTitle = link
-        .split('/')
-        .filter(Boolean)
-        .pop()
-        ?.replace(/-/g, ' ')
-        .replace(/\b\w/g, (c) => c.toUpperCase()) || 'Featured Product';
+      const slugTitle =
+        link
+          .split('/')
+          .filter(Boolean)
+          .pop()
+          ?.replace(/-/g, ' ')
+          .replace(/\b\w/g, (c) => c.toUpperCase()) || 'Featured Product';
       const title = decodeEntities(rawTitle) || slugTitle;
       return { storeName, title, link, lastmod, imageUrl };
     })
-    .filter((item) => item.link && item.imageUrl);
+    .filter((item) => item.link && !item.link.endsWith('/shop/') && !item.link.endsWith('/product/'));
+}
+
+async function enrichProductFromPage(product) {
+  if (product.imageUrl) return product;
+  const res = await fetch(product.link);
+  if (!res.ok) throw new Error(`Failed to fetch product page ${product.link}: ${res.status}`);
+  const html = await res.text();
+
+  const ogImage =
+    (html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || [])[1] ||
+    (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) || [])[1] ||
+    '';
+
+  const ogTitle =
+    (html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || [])[1] ||
+    (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i) || [])[1] ||
+    '';
+
+  return {
+    ...product,
+    title: decodeEntities(ogTitle).replace(/\s*[-–|].*$/, '') || product.title,
+    imageUrl: ogImage.trim(),
+  };
 }
 
 async function generateCopy(product) {
@@ -244,16 +268,20 @@ async function main() {
     }
   }
 
-  if (!allProducts.length) {
-    console.log('No products found across configured sitemaps.');
-    return;
-  }
+  console.log(`Found ${allProducts.length} total product URL(s) across sitemaps.`);
+  if (!allProducts.length) return;
 
   const unposted = allProducts.filter((p) => !postedLinks.has(p.link));
   const pool = unposted.length ? unposted : allProducts;
-  const selected = pool[Math.floor(Math.random() * pool.length)];
+  const candidate = pool[Math.floor(Math.random() * pool.length)];
+  const selected = await enrichProductFromPage(candidate);
+
+  if (!selected.imageUrl) {
+    throw new Error(`Could not find og:image on product page: ${selected.link}`);
+  }
 
   console.log(`Selected [${selected.storeName}]: "${selected.title}"`);
+  console.log(`Image URL: ${selected.imageUrl}`);
   const copy = await generateCopy(selected);
   console.log(`Generated Copy:\n${copy}\n`);
 
